@@ -59,6 +59,9 @@ fun BookScreen(id: String) {
     val book = books.firstOrNull { it.id == id }
     if (book == null) { androidx.compose.runtime.LaunchedEffect(Unit) { a.back() }; return }
     val days = remember(sessions, id) { Library.bookDays(id) }
+    val stampsVersion by com.sebas.zerkalo.data.Stamps.version.collectAsState()
+    val ownSeal = remember(stampsVersion, id) { com.sebas.zerkalo.data.Stamps.ownFor(id) }
+    var seal by remember { mutableStateOf(false) }
     val haze = rememberHazeState()
     var menu by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
@@ -94,6 +97,19 @@ fun BookScreen(id: String) {
                         Column {
                             Text("Leído", style = Type.bookTitle, color = p.text)
                             Text(SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale("es")).format(book.finishedAt), style = Type.uiSmall, color = p.text2)
+                        }
+                    }
+                }
+            }
+            // Su sello de cera, si lo sellaste como favorito para siempre
+            if (ownSeal != null) item {
+                Card(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).clip(RoundedCornerShape(22.dp)).clickable { seal = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Hanko(ownSeal.kanji, 58.dp, wax = ownSeal.wax, tilt = -4f, seed = id.hashCode())
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text("Sellado con cera", style = Type.bookTitle, color = p.text)
+                            Text("Favorito para siempre · " + SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale("es")).format(ownSeal.at), style = Type.uiSmall, color = p.text2)
                         }
                     }
                 }
@@ -153,7 +169,8 @@ fun BookScreen(id: String) {
     }
     var cover by remember { mutableStateOf(false) }
     var shelf by remember { mutableStateOf(false) }
-    if (menu) BookMenu(book, onCover = { menu = false; cover = true }, onShelf = { menu = false; shelf = true }) { menu = false }
+    if (menu) BookMenu(book, sealed = ownSeal != null, onSeal = { menu = false; seal = true }, onCover = { menu = false; cover = true }, onShelf = { menu = false; shelf = true }) { menu = false }
+    if (seal) WaxSealSheet(book) { seal = false }
     if (cover) CoverSheet(book) { cover = false }
     if (shelf) BookQuickSheet(book, startMode = "genre") { shelf = false }
     if (share) ShareSheet(book) { share = false }
@@ -164,7 +181,7 @@ private fun shortDate(d: String): String = try {
 } catch (e: Exception) { d }
 
 @Composable
-private fun BookMenu(book: Book, onCover: () -> Unit, onShelf: () -> Unit, onClose: () -> Unit) {
+private fun BookMenu(book: Book, sealed: Boolean, onSeal: () -> Unit, onCover: () -> Unit, onShelf: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val a = LocalActions.current
     val ctx = LocalContext.current
@@ -177,6 +194,11 @@ private fun BookMenu(book: Book, onCover: () -> Unit, onShelf: () -> Unit, onClo
                 ListRow(if (book.favorite) "Quitar de favoritos" else "Agregar a favoritos", onClick = {
                     Library.update(book.id) { it.copy(favorite = !it.favorite) }; onClose()
                 })
+                ListRow(
+                    if (sealed) "Ver su sello de cera" else "Sellar con cera",
+                    if (sealed) "Favorito para siempre" else "Un sello con los colores de su portada, para siempre",
+                    onClick = onSeal,
+                )
                 ListRow("Cambiar portada", "Otras ediciones, Google o tu galería", onClick = onCover)
                 ListRow("Estante: " + com.sebas.zerkalo.data.Genres.name(book.genre), "Cambiar el género del libro", onClick = onShelf)
                 ListRow(if (book.useBinding) "Mostrar la portada original" else "Mostrar mi encuadernación", onClick = {

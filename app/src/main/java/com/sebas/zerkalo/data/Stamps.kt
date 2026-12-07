@@ -53,8 +53,18 @@ object Stamps {
     /** Sello especial: [at] es cuándo se ganó (null si todavía no). Los [secret] no muestran su pista. */
     data class Special(val id: String, val kanji: String, val name: String, val hint: String, val secret: Boolean, val at: Long?)
 
+    /**
+     * Sello de cera hecho a mano: quien lee sella un libro que quiere guardar para siempre, con los
+     * colores de su portada. Guarda título y autor para que el sello quede aunque el libro se quite.
+     */
+    data class Own(val bookId: String, val kanji: String, val wax: List<Int>, val at: Long, val title: String, val author: String)
+
+    /** Kanji para elegir al sellar: el primero es el de por defecto. */
+    val OWN_KANJI = listOf("永" to "Para siempre", "愛" to "Amor", "美" to "Belleza", "宝" to "Tesoro", "心" to "Corazón", "灯" to "Luz")
+
     private lateinit var dir: File
     private val waxMap = HashMap<String, List<Int>>()
+    private val own = HashMap<String, Own>()
     private val earned = HashMap<String, Long>()
     private var since = 0L
     private val _version = MutableStateFlow(0)
@@ -71,6 +81,7 @@ object Stamps {
                 val o = JSONObject(file.readText())
                 o.optJSONObject("wax")?.let { w -> w.keys().forEach { k -> val a = w.optJSONArray(k) ?: JSONArray(); waxMap[k] = (0 until a.length()).map { a.optInt(it) } } }
                 o.optJSONObject("earned")?.let { e -> e.keys().forEach { k -> earned[k] = e.optLong(k) } }
+                o.optJSONObject("own")?.let { w -> w.keys().forEach { k -> ownFrom(k, w.optJSONObject(k))?.let { own[k] = it } } }
                 since = o.optLong("since")
             }
         }
@@ -86,6 +97,7 @@ object Stamps {
             val o = JSONObject(f.readText())
             o.optJSONObject("wax")?.let { w -> w.keys().forEach { k -> if (k !in waxMap) { val a = w.optJSONArray(k) ?: JSONArray(); waxMap[k] = (0 until a.length()).map { a.optInt(it) } } } }
             o.optJSONObject("earned")?.let { e -> e.keys().forEach { k -> if (k !in earned) earned[k] = e.optLong(k) } }
+            o.optJSONObject("own")?.let { w -> w.keys().forEach { k -> if (k !in own) ownFrom(k, w.optJSONObject(k))?.let { own[k] = it } } }
             o.optLong("since").takeIf { it > 0 && it < since }?.let { since = it }
             save()
             _version.value++
@@ -97,10 +109,55 @@ object Stamps {
         val o = JSONObject().put("since", since)
             .put("wax", JSONObject().apply { waxMap.forEach { (k, v) -> put(k, JSONArray(v)) } })
             .put("earned", JSONObject().apply { earned.forEach { (k, v) -> put(k, v) } })
+            .put("own", JSONObject().apply {
+                own.forEach { (k, v) -> put(k, JSONObject().put("k", v.kanji).put("c", JSONArray(v.wax)).put("at", v.at).put("t", v.title).put("a", v.author)) }
+            })
         runCatching { File(dir, "sellos.json.tmp").apply { writeText(o.toString()) }.renameTo(file) }
     }
 
+    private fun ownFrom(id: String, o: JSONObject?): Own? {
+        o ?: return null
+        val c = o.optJSONArray("c") ?: return null
+        val wax = (0 until c.length()).map { c.optInt(it) }
+        if (wax.size < 2) return null
+        return Own(id, o.optString("k").ifBlank { OWN_KANJI[0].first }, wax, o.optLong("at"), o.optString("t"), o.optString("a"))
+    }
+
     fun since(): Long = since
+
+    /** Los sellos de cera hechos a mano, el más nuevo primero. */
+    fun ownSeals(): List<Own> = own.values.sortedByDescending { it.at }
+
+    fun ownFor(bookId: String): Own? = own[bookId]
+
+    /** Sella un libro con cera, para siempre. */
+    fun seal(book: Book, kanji: String, wax: List<Int>) {
+        own[book.id] = Own(book.id, kanji, wax, System.currentTimeMillis(), book.title, book.author)
+        save(); _version.value++
+    }
+
+    /** Rompe un sello hecho a mano (por si se selló sin querer). */
+    fun unseal(bookId: String) {
+        if (own.remove(bookId) != null) { save(); _version.value++ }
+    }
+
+    /**
+     * Los colores para sellar un libro: los de su portada. Si la portada no da al menos dos colores,
+     * se completa con un tono más oscuro del que haya, o con bermellón.
+     */
+    suspend fun coverWax(book: Book): List<Int> = withContext(Dispatchers.IO) {
+        val c = runCatching { book.cover?.let { palette(File(Library.coversDir, it)) } }.getOrNull().orEmpty()
+        when {
+            c.size >= 2 -> c
+            c.size == 1 -> listOf(c[0], darker(c[0]))
+            else -> listOf(INKS[0].light, INKS[0].dark)
+        }
+    }
+
+    private fun darker(c: Int): Int {
+        val r = ((c shr 16) and 255) * 6 / 10; val g = ((c shr 8) and 255) * 6 / 10; val b = (c and 255) * 6 / 10
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
 
     /** Libros terminados, en el orden en que se terminaron, con su sello. */
     fun bookStamps(books: List<Book>): List<BookStamp> =
