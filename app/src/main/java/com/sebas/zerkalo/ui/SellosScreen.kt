@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -136,6 +138,8 @@ fun SellosScreen(haze: HazeState) {
                 Stat("${stamps.count { it.wax != null }}", "de cera", null, Modifier.weight(1f)) { guide = 3 }
                 Stat("${specials.count { it.at != null }}/${specials.size}", "especiales", null, Modifier.weight(1f)) { guide = 4 }
             }
+            // Tus sellos de cera, siempre a mano: sin pasar por la Guía ni por las páginas del pasaporte
+            WaxShelf(stamps.filter { it.wax != null }.sortedByDescending { it.book.finishedAt }) { detail = it }
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp), pageSpacing = 12.dp) { i ->
                 PassportPage(i, pages.size) {
                     when (val pg = pages[i]) {
@@ -161,6 +165,28 @@ private fun Stat(big: String, small: String, color: Color?, modifier: Modifier, 
     ) {
         Text(big, style = Type.title.copy(fontSize = 17.sp), color = color ?: p.text, maxLines = 1)
         Text(small, style = Type.uiSmall.copy(fontSize = 11.sp), color = p.text2, maxLines = 1)
+    }
+}
+
+/** Fila de sellos de cera arriba de la pantalla: se tocan y se abre su detalle. Si no hay ninguno, no ocupa lugar. */
+@Composable
+private fun WaxShelf(wax: List<Stamps.BookStamp>, onTap: (Any) -> Unit) {
+    if (wax.isEmpty()) return
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Text("Sellos de cera", style = Type.uiSmall.copy(fontSize = 11.sp, letterSpacing = 1.sp), color = p.text2, modifier = Modifier.padding(horizontal = 20.dp))
+        LazyRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(wax, key = { it.book.id }) { s ->
+                Column(Modifier.size(width = 72.dp, height = 96.dp).clip(RoundedCornerShape(10.dp)).clickable { onTap(s) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Hanko(s.kanji, 62.dp, wax = s.wax, tilt = listOf(-4f, 3f, -2f)[(s.book.id.hashCode() and 0xff) % 3], seed = s.book.id.hashCode())
+                    Text(s.book.title, style = Type.uiSmall.copy(fontSize = 10.5.sp), color = p.text2, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
     }
 }
 
@@ -346,8 +372,14 @@ private fun InksPage(done: Int) {
 @Composable
 private fun WaxPage(wax: List<Stamps.BookStamp>, onTap: (Any) -> Unit) {
     Kicker("Sellos de cera")
-    PTitle("Hechos con su portada")
+    PTitle(if (wax.isEmpty()) "Hechos con su portada" else "${wax.size} ${if (wax.size == 1) "sello" else "sellos"} de cera")
+    WaxGrid(wax, onTap)
     PText("Como el lacre de las cartas antiguas, a veces la tinta se mezcla con los colores de la portada del libro. No se sabe cuándo sale uno: más o menos uno de cada diez libros. Cada uno es único e irrepetible. La portada que tenga el libro cuando lo termines es la que cuenta, bonita o fea.")
+}
+
+/** Los sellos de cera en dos columnas (primero los sellos, después la explicación). */
+@Composable
+private fun WaxGrid(wax: List<Stamps.BookStamp>, onTap: (Any) -> Unit) {
     if (wax.isEmpty()) {
         Box(Modifier.fillMaxWidth().padding(top = 26.dp), contentAlignment = Alignment.Center) { Hanko("書", 96.dp, ghost = true) }
         PText("Todavía no te ha salido ninguno. Sigue leyendo…", 14)
