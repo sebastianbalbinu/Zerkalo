@@ -81,7 +81,6 @@ import com.sebas.zerkalo.ui.Fonts
 import com.sebas.zerkalo.ui.LocalPalette
 import com.sebas.zerkalo.ui.PillButton
 import com.sebas.zerkalo.ui.SmallPill
-import com.sebas.zerkalo.ui.Seal
 import com.sebas.zerkalo.ui.Segmented
 import com.sebas.zerkalo.ui.Type
 import com.sebas.zerkalo.ui.ZIcon
@@ -427,7 +426,8 @@ private fun Overlay(ui: ReaderUi, act: ReaderActions) {
     }
     ui.activeMark?.let { MarkSheet(it, act) { ui.activeMark = null } }
     ui.noteFor?.let { NoteSheet(it, act) { ui.noteFor = null } }
-    if (ui.finishedNow) FinishedSheet(ui.finishedStamp) { ui.finishedNow = false }
+    if (ui.askFinish) com.sebas.zerkalo.ui.AskFinishedSheet(onYes = act.finishBook, onNo = { ui.askFinish = false })
+    if (ui.finishedNow) com.sebas.zerkalo.ui.StampCeremony(ui.finishedStamp) { ui.finishedNow = false }
     ui.cardDraft?.let { CardSheet(it, act) { ui.cardDraft = null } }
 }
 
@@ -1419,28 +1419,6 @@ private fun CardSheet(d: CardDraft, act: ReaderActions, onClose: () -> Unit) {
         }
     }
 }
-
-@Composable
-private fun FinishedSheet(stamp: com.sebas.zerkalo.data.Stamps.BookStamp?, onClose: () -> Unit) {
-    val p = LocalPalette.current
-    Sheet(onClose) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (stamp != null) com.sebas.zerkalo.ui.Hanko(stamp.kanji, 112.dp, ink = stamp.ink, wax = stamp.wax, tilt = -4f, seed = stamp.book.id.hashCode())
-            else Seal("読了", 104.dp, -4f, fontSize = 22f)
-            Text("Terminaste el libro", style = Type.title, color = p.text, modifier = Modifier.padding(top = 18.dp))
-            Text(
-                when {
-                    stamp == null -> "Su sello quedó en tu libro de sellos."
-                    stamp.wax != null -> "¡Sello de cera! Salió con los colores de su portada. Está en tu libro de sellos (libro nº ${stamp.n})."
-                    else -> "${stamp.kanji} ${stamp.genre} · libro nº ${stamp.n}. Su sello quedó en tu libro de sellos."
-                },
-                style = Type.ui, color = p.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
-            )
-            PillButton("Gracias", onClose, Modifier.fillMaxWidth())
-        }
-    }
-}
-
 
 @Composable
 private fun MiniPlayer(ab: com.sebas.zerkalo.data.AudioBook, st: com.sebas.zerkalo.audio.Listen.State, act: ReaderActions, modifier: Modifier, onOpen: () -> Unit) {

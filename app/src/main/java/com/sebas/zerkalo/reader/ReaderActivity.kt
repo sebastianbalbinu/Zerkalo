@@ -155,6 +155,7 @@ class ReaderUi {
     var activeMark by mutableStateOf<Mark?>(null)
     var noteFor by mutableStateOf<Locator?>(null)
     var finishedNow by mutableStateOf(false)
+    var askFinish by mutableStateOf(false) // llegó a las últimas páginas: ¿lo terminó o solo miraba?
     var finishedStamp by mutableStateOf<com.sebas.zerkalo.data.Stamps.BookStamp?>(null) // el sello del libro recién terminado
     var cardDraft by mutableStateOf<CardDraft?>(null) // tarjeta que se está haciendo
     var sheet by mutableStateOf<String?>(null) // "toc" | "type"
@@ -362,6 +363,7 @@ class ReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private var ttsReady = false
 
     private var positions: List<List<Locator>> = emptyList()
+    private var askedEnd = false // ya se preguntó en esta lectura si terminó el libro
     private var lastPosition = 0
     private var lastTurn = 0L
     private var activeMs = 0L
@@ -1724,15 +1726,23 @@ class ReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         if (turn && ui.pairLinked && System.currentTimeMillis() > ignoreMainUntil) syncPair(loc)
         val json = loc.toJSON().toString()
         Library.update(book.id) { it.copy(progress = total.toDouble(), locator = json, lastOpened = now) }
+        // Últimas páginas: antes había que pisar la última posición exacta, y en el modo Continuo
+        // (que cuenta desde arriba de la pantalla) nunca se llegaba, así que el sello no salía.
+        // Ahora basta con estar cerca del final, y se pregunta si lo terminó o solo estaba mirando.
         val last = positions.lastOrNull()?.lastOrNull()?.locations?.position
-        if (turn && pos != null && last != null && pos >= last && !book.finished && Library.book(book.id)?.finished != true) {
-            Library.update(book.id) { it.copy(finishedAt = now, progress = 1.0) }
+        val nearEnd = (pos != null && last != null && pos >= last - 1) || total >= 0.98f
+        if (turn && nearEnd && !askedEnd && Library.book(book.id)?.finished != true) {
+            askedEnd = true
+            ui.askFinish = true
+        }
+    }
+
+    /** Dijo que sí lo terminó: se marca y llega su sello. */
+    private fun finishBook() {
+        ui.askFinish = false
+        lifecycleScope.launch {
+            ui.finishedStamp = com.sebas.zerkalo.data.Stamps.finish(book.id)
             ui.finishedNow = true
-            // Su sello: se decide ahora (con la portada que tiene) si sale de cera
-            lifecycleScope.launch {
-                com.sebas.zerkalo.data.Stamps.settle(Library.books.value)
-                ui.finishedStamp = com.sebas.zerkalo.data.Stamps.bookStamps(Library.books.value).lastOrNull { it.book.id == book.id }
-            }
         }
     }
 
@@ -2085,6 +2095,7 @@ class ReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
 
     private val actions = ReaderActions(
         close = { finish() },
+        finishBook = { finishBook() },
         openNote = { setControls(false); note.toggle() },
         toggleInk = { toggleInk() },
         ink = { t -> inkUi.tool = t; if (!inkUi.on) toggleInk() },
@@ -2752,6 +2763,7 @@ class ReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
 
 class ReaderActions(
     val close: () -> Unit,
+    val finishBook: () -> Unit = {},
     val openNote: () -> Unit = {},
     val toggleInk: () -> Unit = {},
     val ink: (com.sebas.zerkalo.ui.InkTool) -> Unit = {},

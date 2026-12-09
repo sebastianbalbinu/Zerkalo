@@ -136,6 +136,11 @@ class PdfReaderActivity : AppCompatActivity() {
     private var controls by mutableStateOf(true)   // controles a la vista (un toque los muestra u oculta)
     private var tools by mutableStateOf(false)
     private var exporting by mutableStateOf(false)
+    // Al llegar al final: ¿lo terminó? y después su sello (antes los PDF nunca daban sello)
+    private var askFinish by mutableStateOf(false)
+    private var finishedStamp by mutableStateOf<com.sebas.zerkalo.data.Stamps.BookStamp?>(null)
+    private var finishedNow by mutableStateOf(false)
+    private var askedEnd = false
     private var startedAt = 0L
     private var restored = false
 
@@ -269,6 +274,16 @@ class PdfReaderActivity : AppCompatActivity() {
         val n = pages.coerceAtLeast(1)
         val prog = ((page + 1).toDouble() / n).coerceIn(0.0, 1.0)
         Library.update(book.id) { it.copy(locator = "pdf:$page", progress = maxOf(prog, 0.0001), lastOpened = System.currentTimeMillis()) }
+        if (pages > 2 && page >= pages - 2 && !askedEnd && Library.book(book.id)?.finished != true) { askedEnd = true; askFinish = true }
+    }
+
+    /** Dijo que sí lo terminó: se marca y llega su sello. */
+    private fun finishBook() {
+        askFinish = false
+        lifecycleScope.launch {
+            finishedStamp = com.sebas.zerkalo.data.Stamps.finish(book.id)
+            finishedNow = true
+        }
     }
 
     // ---------- Notas adhesivas ----------
@@ -559,6 +574,8 @@ class PdfReaderActivity : AppCompatActivity() {
             if (lightSheet) LightSheet()
             if (tools) ToolsSheet()
             if (exporting) ExportSheet()
+            if (askFinish) com.sebas.zerkalo.ui.AskFinishedSheet(onYes = { finishBook() }, onNo = { askFinish = false })
+            if (finishedNow) com.sebas.zerkalo.ui.StampCeremony(finishedStamp) { finishedNow = false }
             sticky?.let { m ->
                 com.sebas.zerkalo.ui.StickyEditor(
                     m, m.chapter,

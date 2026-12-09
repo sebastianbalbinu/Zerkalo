@@ -179,6 +179,16 @@ object Stamps {
         if (changed) { save(); _version.value++ }
     }
 
+    /**
+     * Marca el libro como terminado y entrega su sello: se decide ahora, con la portada que tiene,
+     * si sale de cera. Devuelve el sello para mostrarlo.
+     */
+    suspend fun finish(id: String): BookStamp? {
+        if (Library.book(id)?.finished != true) Library.update(id) { it.copy(finishedAt = System.currentTimeMillis(), progress = 1.0) }
+        settle(Library.books.value)
+        return bookStamps(Library.books.value).lastOrNull { it.book.id == id }
+    }
+
     /** Los colores principales de una portada (hasta 5, distintos entre sí). */
     fun palette(f: File): List<Int> {
         if (!f.exists()) return emptyList()
