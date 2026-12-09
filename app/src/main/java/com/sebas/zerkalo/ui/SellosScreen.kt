@@ -135,11 +135,12 @@ fun SellosScreen(haze: HazeState) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat("${Stamps.KANJI.count { it.second in have }}/${Stamps.KANJI.size}", "kanji", null, Modifier.weight(1f)) { guide = 1 }
                 Stat(ink.kanji, "tu tinta", Color(ink.light), Modifier.weight(1f)) { guide = 2 }
-                Stat("${stamps.count { it.wax != null }}", "de cera", null, Modifier.weight(1f)) { guide = 3 }
+                Stat("${stamps.count { it.wax != null } + Stamps.ownSeals().size}", "de cera", null, Modifier.weight(1f)) { guide = 3 }
                 Stat("${specials.count { it.at != null }}/${specials.size}", "especiales", null, Modifier.weight(1f)) { guide = 4 }
             }
             // Tus sellos de cera, siempre a mano: sin pasar por la Guía ni por las páginas del pasaporte
-            WaxShelf(stamps.filter { it.wax != null }.sortedByDescending { it.book.finishedAt }) { detail = it }
+            val own = remember(version) { Stamps.ownSeals() }
+            WaxShelf(stamps.filter { it.wax != null }, own) { detail = it }
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp), pageSpacing = 12.dp) { i ->
                 PassportPage(i, pages.size) {
                     when (val pg = pages[i]) {
@@ -168,22 +169,35 @@ private fun Stat(big: String, small: String, color: Color?, modifier: Modifier, 
     }
 }
 
-/** Fila de sellos de cera arriba de la pantalla: se tocan y se abre su detalle. Si no hay ninguno, no ocupa lugar. */
+/**
+ * Fila de sellos de cera arriba de la pantalla: los que sellaste tú y los que salieron al terminar,
+ * el más nuevo primero. Se tocan y se abre su detalle. Si no hay ninguno, una línea dice cómo hacer uno.
+ */
 @Composable
-private fun WaxShelf(wax: List<Stamps.BookStamp>, onTap: (Any) -> Unit) {
-    if (wax.isEmpty()) return
+private fun WaxShelf(wax: List<Stamps.BookStamp>, own: List<Stamps.Own>, onTap: (Any) -> Unit) {
     val p = LocalPalette.current
+    val all: List<Pair<Long, Any>> = remember(wax, own) {
+        (wax.map { it.book.finishedAt to (it as Any) } + own.map { it.at to (it as Any) }).sortedByDescending { it.first }
+    }
     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         Text("Sellos de cera", style = Type.uiSmall.copy(fontSize = 11.sp, letterSpacing = 1.sp), color = p.text2, modifier = Modifier.padding(horizontal = 20.dp))
+        if (all.isEmpty()) {
+            Text("Sella un libro que ames desde su menú ⋯ › Sellar con cera", style = Type.uiSmall, color = p.text2.copy(alpha = 0.75f), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            return@Column
+        }
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(wax, key = { it.book.id }) { s ->
-                Column(Modifier.size(width = 72.dp, height = 96.dp).clip(RoundedCornerShape(10.dp)).clickable { onTap(s) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Hanko(s.kanji, 62.dp, wax = s.wax, tilt = listOf(-4f, 3f, -2f)[(s.book.id.hashCode() and 0xff) % 3], seed = s.book.id.hashCode())
-                    Text(s.book.title, style = Type.uiSmall.copy(fontSize = 10.5.sp), color = p.text2, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            items(all, key = { (it.second as? Stamps.Own)?.let { o -> "own-" + o.bookId } ?: ("fin-" + (it.second as Stamps.BookStamp).book.id) }) { (_, e) ->
+                val id = if (e is Stamps.Own) e.bookId else (e as Stamps.BookStamp).book.id
+                val kanji = if (e is Stamps.Own) e.kanji else (e as Stamps.BookStamp).kanji
+                val colors = if (e is Stamps.Own) e.wax else (e as Stamps.BookStamp).wax
+                val title = if (e is Stamps.Own) e.title else (e as Stamps.BookStamp).book.title
+                Column(Modifier.size(width = 72.dp, height = 96.dp).clip(RoundedCornerShape(10.dp)).clickable { onTap(e) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Hanko(kanji, 62.dp, wax = colors, tilt = listOf(-4f, 3f, -2f)[(id.hashCode() and 0xff) % 3], seed = id.hashCode())
+                    Text(title, style = Type.uiSmall.copy(fontSize = 10.5.sp), color = p.text2, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -437,6 +451,28 @@ private fun StampDetail(d: Any, onClose: () -> Unit) {
                         style = Type.ui, color = p.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp),
                     )
                     PillButton("Abrir el libro", { onClose(); a.read(d.book) }, Modifier.fillMaxWidth().padding(top = 18.dp))
+                }
+                is Stamps.Own -> {
+                    val book = Library.book(d.bookId)
+                    var breaking by remember { mutableStateOf(false) }
+                    Hanko(d.kanji, 120.dp, wax = d.wax, tilt = -3f, seed = d.bookId.hashCode())
+                    Text(d.title, style = Type.title, color = p.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
+                    if (d.author.isNotBlank()) Text(d.author, style = Type.ui, color = p.text2)
+                    Text(
+                        "Sellado con cera el ${longFmt.format(Date(d.at))}\n${Stamps.OWN_KANJI.firstOrNull { it.first == d.kanji }?.let { "${it.first} ${it.second.lowercase()} · " } ?: ""}favorito para siempre",
+                        style = Type.ui, color = p.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp),
+                    )
+                    if (!breaking) {
+                        if (book != null) PillButton("Abrir el libro", { onClose(); a.read(book) }, Modifier.fillMaxWidth().padding(top = 18.dp))
+                        PillButton("Romper el sello", { breaking = true }, Modifier.fillMaxWidth().padding(top = 8.dp), ghost = true)
+                    } else {
+                        Text("¿Romper este sello? El libro no se toca.", style = Type.ui, color = p.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
+                        Row(Modifier.padding(top = 12.dp)) {
+                            PillButton("Mejor no", { breaking = false }, Modifier.weight(1f), ghost = true)
+                            Spacer(Modifier.size(10.dp))
+                            PillButton("Romper", { Stamps.unseal(d.bookId); onClose() }, Modifier.weight(1f), accent = true)
+                        }
+                    }
                 }
                 is Stamps.Special -> {
                     val got = d.at != null
