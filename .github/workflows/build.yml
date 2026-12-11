@@ -118,6 +118,8 @@ jobs:
 
       - name: Probar en emulador Android ${{ matrix.api }} (${{ matrix.device }})
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ZK_DEVICE: ${{ matrix.device }}
         with:
           api-level: ${{ matrix.api }}
           profile: ${{ matrix.device == 'tablet' && 'pixel_tablet' || '' }}

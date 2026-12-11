@@ -7,6 +7,14 @@ $T adb shell dumpsys package com.google.android.webview | grep versionName | hea
 $T adb install -r $( [ -f Zerkalo-x86_64.apk ] && echo Zerkalo-x86_64.apk || echo Zerkalo.apk )
 $T adb logcat -c
 $T adb shell settings put secure immersive_mode_confirmations confirmed
+# Tableta: la misma pantalla en dp (1280 x 800, igual que la Pixel Tablet), pero con menos píxeles.
+# El emulador dibuja sin tarjeta gráfica; a 2560 x 1600 cada cuadro del Tansu tardaba de 2 a 5 s
+# y, si un toque esperaba más de 5 s, Android lo contaba como "la app no responde" (ANR).
+if [ "$ZK_DEVICE" = "tablet" ]; then
+  $T adb shell wm size 1600x1000
+  $T adb shell wm density 200
+  sleep 3
+fi
 $T adb shell am start -W -n com.sebas.zerkalo/.MainActivity
 sleep 20
 $T adb exec-out screencap -p > shot1.png
